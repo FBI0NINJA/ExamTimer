@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0e1726">
+<meta name="description" content="Exam countdown with warning chimes and a big readable display. Works offline.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ExamTimer">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<title>ExamTimer</title>
+<style>
+:root{--bg:#0e1726;--card:#16223a;--line:#2b3b5c;--ink:#eef3fb;--mute:#8da0c2;--gold:#f5b83d;--ok:#46d39a;--warn:#f5b83d;--bad:#ff6b6b}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Arabic",sans-serif}
+body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+.app{max-width:640px;width:100%;overflow:hidden;margin:0 auto;padding:14px 16px 28px;min-height:100vh;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+h1{font-size:19px;margin:0;flex:1}
+.ib{background:var(--card);border:1px solid var(--line);color:var(--ink);border-radius:12px;padding:8px 12px;font-size:14px;font-weight:700;cursor:pointer}
+.view{display:none;flex:1;flex-direction:column}
+.view.on{display:flex}
+label{display:block;font-size:12px;color:var(--mute);margin:14px 0 6px;font-weight:700}
+input[type=text],input[type=number]{width:100%;background:var(--card);border:1px solid var(--line);color:var(--ink);border-radius:12px;padding:13px;font-size:17px}
+.two{display:flex;gap:10px}.two>div{flex:1}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{padding:10px 14px;border-radius:20px;background:var(--card);border:1px solid var(--line);color:var(--ink);font-weight:700;font-size:14px;cursor:pointer}
+.chip.on{background:var(--gold);color:#2a1d00;border-color:var(--gold)}
+.tg{display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--line);font-size:15px;font-weight:600}
+.tg input{width:44px;height:24px;accent-color:var(--gold)}
+.go{margin-top:20px;background:var(--gold);color:#2a1d00;border:0;border-radius:16px;padding:17px;font-size:19px;font-weight:800;cursor:pointer;width:100%}
+.hint{color:var(--mute);font-size:12px;margin-top:8px}
+.credit{text-align:center;color:var(--mute);font-size:12px;margin-top:auto;padding-top:22px}
+/* clock view */
+#vRun{align-items:stretch}
+.ex{text-align:center;font-size:clamp(18px,5vw,28px);font-weight:700;margin:6px 0 0;overflow-wrap:anywhere}
+.sub{text-align:center;color:var(--mute);font-size:14px;margin-top:4px;min-height:20px}
+.big{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:0}
+.time{font-size:min(16vw,104px);font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.02em;line-height:1;direction:ltr}
+.state{margin-top:10px;font-size:15px;font-weight:700;color:var(--ok);min-height:22px}
+.bar{height:12px;background:var(--card);border-radius:8px;overflow:hidden;margin:6px 0 8px;border:1px solid var(--line)}
+.bar i{display:block;height:100%;width:100%;background:var(--ok);transition:background .4s;transform-origin:left}
+[dir=rtl] .bar i{transform-origin:right}
+.marks{position:relative;height:18px;margin:0 0 10px;direction:ltr}
+.marks span{position:absolute;transform:translateX(-50%);font-size:11px;color:var(--mute)}
+.ctl{display:flex;gap:10px;margin-top:6px}
+.ctl .ib{flex:1;padding:15px 6px;font-size:16px}
+.ib.main{background:var(--gold);color:#2a1d00;border-color:var(--gold)}
+.ib.bad{color:var(--bad)}
+body.warn{--ok:var(--warn)}
+body.final{--ok:var(--bad)}
+body.final .time{color:var(--bad)}
+body.warn .time{color:var(--warn)}
+body.over .time{animation:bl 1s steps(2) infinite}
+@keyframes bl{50%{opacity:.35}}
+body.stage .app>header,body.stage .credit{display:none}
+.toast{position:fixed;left:50%;bottom:190px;transform:translateX(-50%);background:var(--gold);color:#2a1d00;padding:10px 18px;border-radius:14px;font-weight:800;opacity:0;pointer-events:none;transition:opacity .2s;z-index:9}
+.toast.on{opacity:1}
+.flash{animation:fl .8s}
+@keyframes fl{0%{background:#5a3d00}100%{background:var(--bg)}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header><h1 id="ttl">ExamTimer</h1><button class="ib" id="bLang">العربية</button></header>
+
+  <section class="view on" id="vSet">
+    <label data-t="name">Exam name (shown on screen)</label>
+    <input type="text" id="iName" maxlength="60">
+    <div class="two">
+      <div><label data-t="hours">Hours</label><input type="number" id="iH" min="0" max="12" inputmode="numeric"></div>
+      <div><label data-t="mins">Minutes</label><input type="number" id="iM" min="0" max="59" inputmode="numeric"></div>
+    </div>
+    <div class="chips" style="margin-top:10px" id="presets"></div>
+    <label data-t="chimes">Warn me when this much time is left</label>
+    <div class="chips" id="warns"></div>
+    <div class="hint" data-t="chimeHint">Each warning plays a short chime and flashes the screen. The end plays three long chimes.</div>
+    <div style="margin-top:8px">
+      <div class="tg"><span data-t="sound">Sound</span><input type="checkbox" id="oSound"></div>
+      <div class="tg"><span data-t="awake">Keep screen on while running</span><input type="checkbox" id="oAwake"></div>
+      <div class="tg"><span data-t="clock">Show the time of day and finish time</span><input type="checkbox" id="oClock"></div>
+    </div>
+    <button class="go" id="bStart" data-t="start">Start exam</button>
+    <div class="hint" data-t="testHint">Tip: tap "Test sound" first, phones keep the sound off until you tap once.</div>
+    <div class="ctl"><button class="ib" id="bTest" data-t="test">Test sound</button></div>
+    <div class="credit">إنشاء أحمد سيد</div>
+  </section>
+
+  <section class="view" id="vRun">
+    <div class="ex" id="rName"></div>
+    <div class="sub" id="rSub"></div>
+    <div class="big"><div class="time" id="rTime">00:00:00</div><div class="state" id="rState"></div></div>
+    <div class="bar"><i id="rBar"></i></div>
+    <div class="marks" id="rMarks"></div>
+    <div class="ctl">
+      <button class="ib main" id="bPause" data-t="pause">Pause</button>
+      <button class="ib" id="bPlus" data-t="plus5">+5 min</button>
+      <button class="ib" id="bFull" data-t="full">Full screen</button>
+    </div>
+    <div class="ctl"><button class="ib bad" id="bEnd" data-t="end">End exam</button></div>
+    <div class="credit">إنشاء أحمد سيد</div>
+  </section>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+(function(){
+var T={en:{name:"Exam name (shown on screen)",hours:"Hours",mins:"Minutes",chimes:"Warn me when this much time is left",chimeHint:"Each warning plays a short chime and flashes the screen. The end plays three long chimes.",sound:"Sound",awake:"Keep screen on while running",clock:"Show the time of day and finish time",start:"Start exam",test:"Test sound",testHint:"Tip: tap \"Test sound\" first, phones keep the sound off until you tap once.",pause:"Pause",resume:"Resume",plus5:"+5 min",full:"Full screen",exitFull:"Exit full screen",end:"End exam (tap twice)",endConfirm:"Tap again to end",left:"left",timeUp:"Time is up",paused:"Paused",run:"Running",over:"over time",warnT:"minutes left",defName:"Exam",min:"min",now:"Now",ends:"Ends",added:"5 minutes added",m:"m",h:"h",p:"Presets"},
+ar:{name:"اسم الامتحان (يظهر على الشاشة)",hours:"ساعات",mins:"دقائق",chimes:"نبّهني عندما يتبقى",chimeHint:"كل تنبيه يعطي نغمة قصيرة ويومض الشاشة. النهاية ثلاث نغمات طويلة.",sound:"الصوت",awake:"إبقاء الشاشة مضاءة أثناء الامتحان",clock:"عرض الوقت الحالي ووقت الانتهاء",start:"ابدأ الامتحان",test:"جرّب الصوت",testHint:"نصيحة: اضغط \"جرّب الصوت\" أولا، فالهواتف تُبقي الصوت مغلقا حتى تضغط مرة.",pause:"إيقاف مؤقت",resume:"استئناف",plus5:"+٥ دقائق",full:"ملء الشاشة",exitFull:"إنهاء ملء الشاشة",end:"إنهاء الامتحان (اضغط مرتين)",endConfirm:"اضغط مرة أخرى للإنهاء",left:"متبقي",timeUp:"انتهى الوقت",paused:"متوقف مؤقتا",run:"جارٍ",over:"زيادة",warnT:"دقيقة متبقية",defName:"امتحان",min:"د",now:"الآن",ends:"ينتهي",added:"أضيفت ٥ دقائق",m:"د",h:"س",p:"جاهز"}};
+var KEY='examtimer.v1';
+var S=Object.assign({lang:'en',name:'',h:1,m:30,warns:[30,10,5],sound:true,awake:true,clock:true},JSON.parse(localStorage.getItem(KEY)||'{}'));
+var $=function(i){return document.getElementById(i)};
+var t=function(k){return T[S.lang][k]};
+var save=function(){localStorage.setItem(KEY,JSON.stringify(S))};
+var run=null,tick=null,lock=null,ac=null,armedEnd=0;
+var PRE=[[30,'30'],[45,'45'],[60,'1h'],[90,'1h30'],[120,'2h'],[180,'3h']];
+var WOPT=[60,30,15,10,5,2,1];
+function num(n){return S.lang==='ar'?String(n).replace(/\d/g,function(d){return '٠١٢٣٤٥٦٧٨٩'[d]}):String(n)}
+function pad(n){return (n<10?'0':'')+n}
+function fmt(ms){var s=Math.ceil(ms/1000),h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return pad(h)+':'+pad(m)+':'+pad(x)}
+function hhmm(d){return pad(d.getHours())+':'+pad(d.getMinutes())}
+function toast(m){var e=$('toast');e.textContent=m;e.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(function(){e.classList.remove('on')},2200)}
+function lang(){
+  document.documentElement.lang=S.lang;document.documentElement.dir=S.lang==='ar'?'rtl':'ltr';
+  document.querySelectorAll('[data-t]').forEach(function(e){e.textContent=t(e.dataset.t)});
+  $('bLang').textContent=S.lang==='ar'?'English':'العربية';$('ttl').textContent=S.lang==='ar'?'مؤقت الامتحان':'ExamTimer';
+  $('iName').placeholder=t('defName');
+  $('presets').innerHTML=PRE.map(function(p){return '<div class="chip" data-p="'+p[0]+'">'+(p[0]<60?num(p[0])+' '+t('min'):p[1].replace(/\d+/g,num).replace('h',' '+t('h')+' ').trim())+'</div>'}).join('');
+  $('warns').innerHTML=WOPT.map(function(w){return '<div class="chip'+(S.warns.indexOf(w)>=0?' on':'')+'" data-w="'+w+'">'+num(w)+' '+t('min')+'</div>'}).join('');
+  $('bPause').textContent=run&&run.paused?t('resume'):t('pause');
+  $('bEnd').textContent=t('end');
+  $('bFull').textContent=document.fullscreenElement?t('exitFull'):t('full');
+  if(run)draw();
+}
+function fill(){$('iName').value=S.name;$('iH').value=S.h;$('iM').value=S.m;$('oSound').checked=S.sound;$('oAwake').checked=S.awake;$('oClock').checked=S.clock}
+/* audio */
+function ctx(){if(!ac){try{ac=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}if(ac&&ac.state==='suspended')ac.resume();return ac}
+function beep(f,at,d,v){var a=ctx();if(!a)return;var o=a.createOscillator(),g=a.createGain();o.type='sine';o.frequency.value=f;
+  var s=a.currentTime+at;g.gain.setValueAtTime(0.0001,s);g.gain.exponentialRampToValueAtTime(v||0.35,s+0.03);g.gain.exponentialRampToValueAtTime(0.0001,s+d);
+  o.connect(g);g.connect(a.destination);o.start(s);o.stop(s+d+0.05)}
+function chimeShort(){if(!S.sound)return;beep(880,0,0.5);beep(1320,0.22,0.7)}
+function chimeFinal(){if(!S.sound)return;for(var i=0;i<3;i++){beep(660,i*1.3,1.1,0.45);beep(990,i*1.3+0.1,1.1,0.3)}}
+function vib(p){if(navigator.vibrate)navigator.vibrate(p)}
+/* run */
+function totalMs(){return (Math.max(0,+S.h||0)*60+Math.max(0,+S.m||0))*60000}
+function start(){
+  S.name=$('iName').value.trim();S.h=Math.min(12,Math.max(0,Math.floor(+$('iH').value||0)));S.m=Math.min(59,Math.max(0,Math.floor(+$('iM').value||0)));
+  S.sound=$('oSound').checked;S.awake=$('oAwake').checked;S.clock=$('oClock').checked;
+  if(!totalMs()){toast(t('mins'));return}
+  save();ctx();
+  run={total:totalMs(),end:Date.now()+totalMs(),paused:false,left:0,fired:{},done:false};
+  $('vSet').classList.remove('on');$('vRun').classList.add('on');document.body.classList.add('stage');
+  wake(true);clearInterval(tick);tick=setInterval(step,250);step();lang();
+}
+function left(){return run.paused?run.left:run.end-Date.now()}
+function step(){
+  var l=left();
+  WOPT.forEach(function(w){var ms=w*60000;if(!run.fired[w]&&S.warns.indexOf(w)>=0&&l<=ms&&run.total>ms&&l>0&&!run.paused){
+    run.fired[w]=1;chimeShort();vib([200,100,200]);flash();toast(num(w)+' '+t('warnT'))}
+    if(l>ms+1000&&run.fired[w])run.fired[w]=0});
+  if(l<=0&&!run.done){run.done=true;chimeFinal();vib([600,200,600,200,600]);flash()}
+  draw();
+}
+function flash(){var a=document.querySelector('.app');a.classList.remove('flash');void a.offsetWidth;a.classList.add('flash')}
+function draw(){
+  var l=left(),over=l<0,abs=Math.abs(l);
+  $('rName').textContent=S.name||t('defName');
+  $('rTime').textContent=(over?'+':'')+fmt(over?abs:l);
+  var frac=Math.max(0,Math.min(1,l/run.total));$('rBar').style.transform='scaleX('+frac+')';
+  var b=document.body;b.classList.toggle('over',l<=0);
+  b.classList.toggle('final',l<=5*60000&&run.total>5*60000*1.2||(l<=run.total*0.1&&run.total<=6*60000));
+  b.classList.toggle('warn',!b.classList.contains('final')&&l<=Math.max(10*60000,run.total*0.2)&&run.total>10*60000);
+  $('rState').textContent=l<=0?(t('timeUp')+(over?' · '+t('over'):'')):(run.paused?t('paused'):num(Math.ceil(l/60000))+' '+t('min')+' '+t('left'));
+  $('rState').style.color=l<=0?'var(--bad)':run.paused?'var(--mute)':'';
+  $('rSub').textContent=S.clock?(t('now')+' '+num(hhmm(new Date()))+(run.paused?'':'  ·  '+t('ends')+' '+num(hhmm(new Date(run.end))))):'';
+  $('rMarks').innerHTML=S.warns.filter(function(w){return w*60000<run.total}).map(function(w){return '<span style="left:'+(100-w*60000/run.total*100)+'%">'+num(w)+'</span>'}).join('');
+}
+function pause(){
+  if(run.paused){run.end=Date.now()+run.left;run.paused=false}else{run.left=run.end-Date.now();run.paused=true}
+  lang();step()}
+function plus(){if(run.paused)run.left+=300000;else run.end+=300000;run.total+=300000;run.done=false;document.body.classList.remove('over');toast(t('added'));step()}
+function stop(){
+  clearInterval(tick);run=null;wake(false);document.body.classList.remove('stage','warn','final','over');
+  if(document.fullscreenElement)document.exitFullscreen();
+  $('vRun').classList.remove('on');$('vSet').classList.add('on');lang()}
+function wake(on){
+  try{if(on&&S.awake&&navigator.wakeLock){navigator.wakeLock.request('screen').then(function(l){lock=l}).catch(function(){})}
+  else if(lock){lock.release();lock=null}}catch(e){}}
+document.addEventListener('visibilitychange',function(){if(!document.hidden&&run&&!run.done){wake(true);step()}});
+document.addEventListener('fullscreenchange',lang);
+$('bStart').onclick=start;
+$('bTest').onclick=function(){ctx();var s=S.sound;S.sound=true;chimeShort();setTimeout(function(){S.sound=s},1500)};
+$('bPause').onclick=pause;$('bPlus').onclick=plus;
+$('bEnd').onclick=function(){if(Date.now()-armedEnd<2500){stop()}else{armedEnd=Date.now();toast(t('endConfirm'))}};
+$('bFull').onclick=function(){if(document.fullscreenElement)document.exitFullscreen();else if(document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(function(){});else toast('Add to Home Screen for full screen')};
+$('bLang').onclick=function(){S.lang=S.lang==='ar'?'en':'ar';save();lang()};
+$('presets').onclick=function(e){var c=e.target.closest('.chip');if(!c)return;var p=+c.dataset.p;$('iH').value=Math.floor(p/60);$('iM').value=p%60};
+$('warns').onclick=function(e){var c=e.target.closest('.chip');if(!c)return;var w=+c.dataset.w,i=S.warns.indexOf(w);if(i>=0)S.warns.splice(i,1);else S.warns.push(w);S.warns.sort(function(a,b){return b-a});save();lang()};
+
+fill();lang();
+if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(function(){});
+})();
+</script>
+</body>
+</html>
